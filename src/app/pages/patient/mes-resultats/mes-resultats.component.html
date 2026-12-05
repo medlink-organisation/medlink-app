@@ -8,8 +8,11 @@
 
   <app-alert *ngIf="error" variant="destructive" title="Erreur">{{ error }}</app-alert>
   <app-skeleton *ngIf="loading" [rows]="6"></app-skeleton>
-  <app-empty-state *ngIf="!loading && !error && !dossier"
-    title="Aucun dossier médical pour le moment."></app-empty-state>
+  <div *ngIf="!loading && !error && !dossier" class="space-y-3">
+    <app-empty-state title="Aucun dossier médical pour le moment."></app-empty-state>
+    <app-empty-state title="Aucun document médical pour le moment."></app-empty-state>
+    <app-empty-state title="Aucun résultat d'examen pour le moment."></app-empty-state>
+  </div>
 
   <ng-container *ngIf="!loading && dossier">
     <header class="ml-medical-header">

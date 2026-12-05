@@ -2,12 +2,17 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
-import { catchError, forkJoin, of, throwError } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 
 import { CompteRendu, DossierMedical, PageResponse, ResultatExamen } from '../../../models';
 import { MedicalRecordService } from '../../../services/medical-record.service';
 import { ResultatExamenService } from '../../../services/resultat-examen.service';
 import { ModalComponent } from '../../../shared/ui/modal/modal.component';
+
+interface SettledRequest<T> {
+  data: T | null;
+  error: unknown | null;
+}
 
 @Component({
   selector: 'app-mes-resultats',
@@ -22,7 +27,7 @@ export class MesResultatsComponent implements OnInit, OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly route = inject(ActivatedRoute);
-  private readonly missingMedicalRecordDetail = 'Aucun dossier médical pour le patient';
+  private readonly missingMedicalRecordDetail = /^Aucun dossier médical pour le patient(?:\s*:\s*\d+)?$/;
 
   resultats: PageResponse<ResultatExamen> = {
     content: [], totalElements: 0, totalPages: 0, size: 10, number: 0, first: true, last: true
@@ -168,33 +173,49 @@ export class MesResultatsComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.error = '';
     forkJoin({
-      dossier: this.medicalRecordService.getMine().pipe(
-        catchError(error => this.isMissingMedicalRecord(error) ? of(null) : throwError(() => error))
-      ),
-      resultats: this.resultatService.getMine({ page, size, sort: 'dateExamen,desc' }).pipe(
-        catchError(error => this.isMissingMedicalRecord(error)
-          ? of(this.emptyResultsPage(page, size))
-          : throwError(() => error))
+      dossier: this.settle(this.medicalRecordService.getMine()),
+      resultats: this.settle(
+        this.resultatService.getMine({ page, size, sort: 'dateExamen,desc' })
       )
     }).subscribe({
       next: ({ dossier, resultats }) => {
-        this.dossier = dossier;
-        this.resultats = resultats;
+        const missingRecord = dossier.error !== null && this.isMissingMedicalRecord(dossier.error);
+        const missingResults = resultats.error !== null && this.isMissingMedicalRecord(resultats.error);
+
+        if ((dossier.error !== null && !missingRecord)
+          || (resultats.error !== null && !missingResults)) {
+          this.finishLoadWithError();
+          return;
+        }
+
+        this.dossier = dossier.data;
+        this.resultats = resultats.data ?? this.emptyResultsPage(page, size);
         this.loading = false;
         this.cdr.markForCheck();
       },
-      error: () => {
-        this.loading = false;
-        this.error = 'Impossible de charger votre dossier médical.';
-        this.cdr.markForCheck();
-      }
+      error: () => this.finishLoadWithError()
     });
   }
 
   private isMissingMedicalRecord(error: unknown): boolean {
+    const detail = error instanceof HttpErrorResponse ? error.error?.detail : null;
     return error instanceof HttpErrorResponse
       && error.status === 404
-      && error.error?.detail === this.missingMedicalRecordDetail;
+      && typeof detail === 'string'
+      && this.missingMedicalRecordDetail.test(detail);
+  }
+
+  private settle<T>(request: Observable<T>): Observable<SettledRequest<T>> {
+    return request.pipe(
+      map(data => ({ data, error: null })),
+      catchError(error => of({ data: null, error }))
+    );
+  }
+
+  private finishLoadWithError(): void {
+    this.loading = false;
+    this.error = 'Impossible de charger votre dossier médical.';
+    this.cdr.markForCheck();
   }
 
   private emptyResultsPage(page: number, size: number): PageResponse<ResultatExamen> {
