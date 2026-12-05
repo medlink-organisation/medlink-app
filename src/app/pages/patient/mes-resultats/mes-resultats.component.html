@@ -1,13 +1,15 @@
 <section class="space-y-5">
   <app-page-header title="Mon dossier médical"
     subtitle="Retrouvez vos informations médicales, consultations, résultats et documents.">
-    <app-button actions variant="outline" [loading]="downloadingRecord" (click)="downloadRecord()">
+    <app-button *ngIf="dossier" actions variant="outline" [loading]="downloadingRecord" (click)="downloadRecord()">
       Télécharger le dossier PDF
     </app-button>
   </app-page-header>
 
   <app-alert *ngIf="error" variant="destructive" title="Erreur">{{ error }}</app-alert>
   <app-skeleton *ngIf="loading" [rows]="6"></app-skeleton>
+  <app-empty-state *ngIf="!loading && !error && !dossier"
+    title="Aucun dossier médical pour le moment."></app-empty-state>
 
   <ng-container *ngIf="!loading && dossier">
     <header class="ml-medical-header">
@@ -123,7 +125,9 @@
           </select>
           <input class="ml-medical-control" type="date" aria-label="Filtrer par date" (change)="setDateFilter($event)">
         </div>
-        <app-empty-state *ngIf="filteredResults.length === 0" title="Aucun résultat disponible"
+        <app-empty-state *ngIf="resultats.content.length === 0"
+          title="Aucun résultat d'examen pour le moment."></app-empty-state>
+        <app-empty-state *ngIf="resultats.content.length > 0 && filteredResults.length === 0" title="Aucun résultat disponible"
           description="Aucun résultat ne correspond aux critères sélectionnés."></app-empty-state>
         <div class="ml-medical-results">
           <article *ngFor="let resultat of filteredResults" class="ml-medical-result">
@@ -148,8 +152,8 @@
       </div>
 
       <div hlmTabsContent="documents" class="ml-medical-panel">
-        <app-empty-state *ngIf="dossier.documentsMedicaux.length === 0" title="Aucun document médical"
-          description="Les documents associés à votre dossier apparaîtront ici."></app-empty-state>
+        <app-empty-state *ngIf="dossier.documentsMedicaux.length === 0"
+          title="Aucun document médical pour le moment."></app-empty-state>
         <div class="ml-medical-documents">
           <div *ngFor="let document of dossier.documentsMedicaux" class="ml-medical-document">
             <div><strong>{{ document.nomFichier }}</strong><small>{{ document.typeMime }}</small></div>

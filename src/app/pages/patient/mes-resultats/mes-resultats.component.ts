@@ -1,7 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { catchError, forkJoin, of, throwError } from 'rxjs';
 
 import { CompteRendu, DossierMedical, PageResponse, ResultatExamen } from '../../../models';
 import { MedicalRecordService } from '../../../services/medical-record.service';
@@ -21,6 +22,7 @@ export class MesResultatsComponent implements OnInit, OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly cdr = inject(ChangeDetectorRef);
   private readonly route = inject(ActivatedRoute);
+  private readonly missingMedicalRecordDetail = 'Aucun dossier médical pour le patient';
 
   resultats: PageResponse<ResultatExamen> = {
     content: [], totalElements: 0, totalPages: 0, size: 10, number: 0, first: true, last: true
@@ -166,8 +168,14 @@ export class MesResultatsComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.error = '';
     forkJoin({
-      dossier: this.medicalRecordService.getMine(),
-      resultats: this.resultatService.getMine({ page, size, sort: 'dateExamen,desc' })
+      dossier: this.medicalRecordService.getMine().pipe(
+        catchError(error => this.isMissingMedicalRecord(error) ? of(null) : throwError(() => error))
+      ),
+      resultats: this.resultatService.getMine({ page, size, sort: 'dateExamen,desc' }).pipe(
+        catchError(error => this.isMissingMedicalRecord(error)
+          ? of(this.emptyResultsPage(page, size))
+          : throwError(() => error))
+      )
     }).subscribe({
       next: ({ dossier, resultats }) => {
         this.dossier = dossier;
@@ -181,6 +189,24 @@ export class MesResultatsComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       }
     });
+  }
+
+  private isMissingMedicalRecord(error: unknown): boolean {
+    return error instanceof HttpErrorResponse
+      && error.status === 404
+      && error.error?.detail === this.missingMedicalRecordDetail;
+  }
+
+  private emptyResultsPage(page: number, size: number): PageResponse<ResultatExamen> {
+    return {
+      content: [],
+      totalElements: 0,
+      totalPages: 0,
+      size,
+      number: page,
+      first: true,
+      last: true,
+    };
   }
 
   private reportKey(report: CompteRendu, index: number): string {
